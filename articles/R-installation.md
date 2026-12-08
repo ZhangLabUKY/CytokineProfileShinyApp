@@ -57,4 +57,4 @@ under `inst/app/`.
 
 ------------------------------------------------------------------------
 
-*Last updated:* November 12, 2026
+*Last updated:* December 08, 2026
