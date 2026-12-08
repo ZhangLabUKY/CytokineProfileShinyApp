@@ -87,12 +87,6 @@ mod_update_inputs_server <- function(input, output, session, app_ctx) {
       col_info <- step2_typed_col_info()
       all_cols <- col_info$all
       sync_step2_bucket_inputs()
-      # restore the preprocessing selector
-      shiny::updateSelectInput(
-        session,
-        "step2_scale",
-        selected = userState$step2_scale %||% "none"
-      )
       shiny::updateSelectizeInput(
         session,
         "factor_cols",
@@ -410,7 +404,7 @@ mod_update_inputs_server <- function(input, output, session, app_ctx) {
         shiny::updateSelectInput(
           session,
           "pca_group_col2",
-          selected = userState$pca_group_col2
+          selected = analysis_split_column(userState$pca_group_col2, filteredData()) %||% ""
         )
         shiny::updateNumericInput(
           session,
@@ -593,7 +587,7 @@ mod_update_inputs_server <- function(input, output, session, app_ctx) {
         shiny::updateSelectInput(
           session,
           "splsda_group_col2",
-          selected = userState$splsda_group_col2
+          selected = analysis_split_column(userState$splsda_group_col2, filteredData()) %||% ""
         )
         shiny::updateCheckboxInput(
           session,

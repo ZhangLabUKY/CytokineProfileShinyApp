@@ -1,7 +1,8 @@
 mod_analysis_results_server <- function(input, output, session, app_ctx) {
   stage_env <- app_stage_init(app_ctx)
   userState <- app_ctx$userState
-  filteredData <- app_ctx$filteredData
+  result_observers <- app_result_observers(session)
+  filteredData <- app_ctx$analysis_data %||% app_ctx$filteredData
   selected_function <- app_ctx$selected_function
   userData <- app_ctx$userData
   get_analysis_font_spec <- app_ctx$get_analysis_font_spec
@@ -15,6 +16,17 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
   errorMessage <- shiny::reactiveVal(NULL)
   technicalErrorMessage <- shiny::reactiveVal(NULL)
   warningMessage <- shiny::reactiveVal(character())
+  analysis_revision <- shiny::reactiveVal(0L)
+  result_epoch <- shiny::reactiveVal(0L)
+  fitted_epoch <- shiny::reactiveVal(NULL)
+  invalidate_results <- function() {
+    result_epoch(shiny::isolate(result_epoch()) + 1L)
+    analysis_revision(shiny::isolate(analysis_revision()) + 1L)
+    errorMessage(NULL)
+    technicalErrorMessage(NULL)
+    warningMessage(character())
+    result_observers$clear()
+  }
 
   parse_numeric_input <- function(x) {
     if (is.null(x) || !nzchar(trimws(x))) {
@@ -264,7 +276,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
           df,
           exclude = c(
             input$splsda_group_col,
-            input$splsda_group_col2,
+            analysis_split_column(input$splsda_group_col2, df),
             input$splsda_batch_col,
             input$splsda_multilevel
           )
@@ -290,7 +302,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
           df,
           exclude = c(
             input$mint_splsda_group_col,
-            input$mint_splsda_group_col2,
+            analysis_split_column(input$mint_splsda_group_col2, df),
             input$mint_splsda_batch_col
           )
         )
@@ -543,7 +555,8 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
     out
   }
 
-  analysisResult <- shiny::eventReactive(input$next4, {
+  fitted_result <- shiny::eventReactive(input$next4, {
+    fitted_epoch(result_epoch())
     errorMessage(NULL)
     technicalErrorMessage(NULL)
     warningMessage(character())
@@ -736,7 +749,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                       "Heatmap uses the Step 2-transformed matrix directly and calls cyt_heatmap(..., scale = NULL), so this is not a second log transformation.",
                       "Invalid values were found in the working numeric matrix before clustering:",
                       format_invalid_numeric_summary(invalid_heatmap),
-                      "Use Treat missing values or choose a transformation compatible with your data."
+                      "Use 'Impute missing values' or choose a transformation compatible with your data."
                     ),
                     call. = FALSE
                   )
@@ -822,11 +835,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                   data = df,
                   progress = prog,
                   group_col = input$pca_group_col,
-                  group_col2 = if (nzchar(input$pca_group_col2)) {
-                    input$pca_group_col2
-                  } else {
-                    NULL
-                  },
+                  group_col2 = analysis_split_column(input$pca_group_col2, df),
                   comp_num = input$pca_comp_num,
                   scale = NULL,
                   ellipse = input$pca_ellipse,
@@ -971,7 +980,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                   data = df,
                   progress = prog,
                   group_col = input$splsda_group_col,
-                  group_col2 = input$splsda_group_col2,
+                  group_col2 = analysis_split_column(input$splsda_group_col2, df),
                   batch_col = batch_col,
                   multilevel_col = multilevel,
                   var_num = input$splsda_var_num,
@@ -1013,7 +1022,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
 
                   progress = prog,
                   group_col = input$mint_splsda_group_col,
-                  group_col2 = input$mint_splsda_group_col2,
+                  group_col2 = analysis_split_column(input$mint_splsda_group_col2, df),
                   batch_col = input$mint_splsda_batch_col,
                   var_num = input$mint_splsda_var_num,
                   comp_num = input$mint_splsda_comp_num,
@@ -1092,18 +1101,25 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
     ) # end tryCatch
   })
 
+  analysisResult <- shiny::reactive({
+    value <- fitted_result()
+    shiny::req(identical(fitted_epoch(), result_epoch()))
+    value
+  })
+
   reactivePlots <- shiny::reactive({
     shiny::req(analysisResult())
     analysisResult()
   })
 
   shiny::observeEvent(analysisResult(), {
+    analysis_revision(shiny::isolate(analysis_revision()) + 1L)
     shiny::req(analysisResult())
     if (!shiny::isTruthy(errorMessage())) {
       currentPage("step5")
       currentStep(5)
     }
-  })
+  }, ignoreNULL = FALSE, priority = 100)
 
   shiny::observeEvent(errorMessage(), {
     err <- errorMessage()
@@ -1420,7 +1436,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           "sPLS-DA Plot",
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(
-                              paste0("splsda_overallIndivPlot_", trt),
+                              paste0("splsda_overallIndivPlot_", app_label_id(trt)),
                               height = "500px"
                             ),
                             type = 8
@@ -1429,14 +1445,14 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                         shiny::tabPanel(
                           "Loadings",
                           shinycssloaders::withSpinner(
-                            shiny::uiOutput(paste0("splsda_loadingsUI_", trt)),
+                            shiny::uiOutput(paste0("splsda_loadingsUI_", app_label_id(trt))),
                             type = 8
                           )
                         ),
                         shiny::tabPanel(
                           "VIP Scores",
                           shinycssloaders::withSpinner(
-                            shiny::uiOutput(paste0("splsda_vipScoresUI_", trt)),
+                            shiny::uiOutput(paste0("splsda_vipScoresUI_", app_label_id(trt))),
                             type = 8
                           )
                         ),
@@ -1445,7 +1461,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             "VIP Model Plot",
                             shinycssloaders::withSpinner(
                               shiny::plotOutput(
-                                paste0("splsda_vipIndivPlot_", trt),
+                                paste0("splsda_vipIndivPlot_", app_label_id(trt)),
                                 height = "500px"
                               ),
                               type = 8
@@ -1458,7 +1474,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             shinycssloaders::withSpinner(
                               shiny::uiOutput(paste0(
                                 "splsda_vipLoadingsUI_",
-                                trt
+                                app_label_id(trt)
                               )),
                               type = 8
                             )
@@ -1469,14 +1485,14 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             "3D Plot",
                             shinycssloaders::withSpinner(
                               shiny::plotOutput(
-                                paste0("splsda_overall3DPlot_", trt),
+                                paste0("splsda_overall3DPlot_", app_label_id(trt)),
                                 height = "500px"
                               ),
                               type = 8
                             ),
                             shiny::br(),
                             shiny::actionButton(
-                              paste0("splsda_show3d_interactive_", trt),
+                              paste0("splsda_show3d_interactive_", app_label_id(trt)),
                               "Interactive 3D",
                               icon = shiny::icon("fas fa-cube")
                             ),
@@ -1488,14 +1504,14 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             "3D Plot (VIP>1)",
                             shinycssloaders::withSpinner(
                               shiny::plotOutput(
-                                paste0("splsda_vip3DPlot_", trt),
+                                paste0("splsda_vip3DPlot_", app_label_id(trt)),
                                 height = "500px"
                               ),
                               type = 8
                             ),
                             shiny::br(),
                             shiny::actionButton(
-                              paste0("splsda_show3d_interactive_vip_", trt),
+                              paste0("splsda_show3d_interactive_vip_", app_label_id(trt)),
                               "Interactive 3D (VIP)",
                               icon = shiny::icon("fas fa-cube")
                             ),
@@ -1509,7 +1525,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                               shiny::plotOutput(
                                 paste0(
                                   "splsda_overallRocPlot_",
-                                  trt
+                                  app_label_id(trt)
                                 ),
                                 height = "400px",
                               ),
@@ -1524,7 +1540,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                               shiny::plotOutput(
                                 paste0(
                                   "splsda_overallCvPlot_",
-                                  trt
+                                  app_label_id(trt)
                                 ),
                                 height = "400px"
                               ),
@@ -1537,7 +1553,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             "Confusion Matrix",
                             shinycssloaders::withSpinner(
                               shiny::uiOutput(
-                                paste0("splsda_confMatrix_", trt)
+                                paste0("splsda_confMatrix_", app_label_id(trt))
                               ),
                               type = 8
                             )
@@ -1642,7 +1658,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(paste0(
                               "mint_splsda_global_",
-                              trt
+                              app_label_id(trt)
                             )),
                             type = 8
                           )
@@ -1652,7 +1668,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(paste0(
                               "mint_splsda_partial_",
-                              trt
+                              app_label_id(trt)
                             )),
                             type = 8
                           )
@@ -1662,7 +1678,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           shinycssloaders::withSpinner(
                             shiny::uiOutput(paste0(
                               "mint_splsda_loadings_",
-                              trt
+                              app_label_id(trt)
                             )),
                             type = 8
                           )
@@ -1672,7 +1688,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(paste0(
                               "mint_splsda_corr_",
-                              trt
+                              app_label_id(trt)
                             )),
                             type = 8
                           )
@@ -1682,7 +1698,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             "CIM",
                             shinycssloaders::withSpinner(
                               shiny::plotOutput(
-                                paste0("mint_splsda_cim_", trt),
+                                paste0("mint_splsda_cim_", app_label_id(trt)),
                                 height = "600px"
                               ),
                               type = 8
@@ -1695,7 +1711,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             shinycssloaders::withSpinner(
                               shiny::plotOutput(paste0(
                                 "mint_splsda_roc_",
-                                trt
+                                app_label_id(trt)
                               )),
                               type = 8
                             )
@@ -1787,7 +1803,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           "PCA Plot",
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(
-                              paste0("pca_indivPlot_", trt),
+                              paste0("pca_indivPlot_", app_label_id(trt)),
                               height = "400px"
                             ),
                             type = 8
@@ -1797,7 +1813,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           "Scree Plot",
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(
-                              paste0("pca_screePlot_", trt),
+                              paste0("pca_screePlot_", app_label_id(trt)),
                               height = "400px"
                             ),
                             type = 8
@@ -1806,7 +1822,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                         shiny::tabPanel(
                           "Loadings Plots",
                           shinycssloaders::withSpinner(
-                            shiny::uiOutput(paste0("pca_loadingsUI_", trt)),
+                            shiny::uiOutput(paste0("pca_loadingsUI_", app_label_id(trt))),
                             type = 8
                           )
                         ),
@@ -1814,7 +1830,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           "Biplot",
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(
-                              paste0("pca_biplot_", trt),
+                              paste0("pca_biplot_", app_label_id(trt)),
                               height = "400px"
                             ),
                             type = 8
@@ -1824,7 +1840,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                           "Correlation Circle",
                           shinycssloaders::withSpinner(
                             shiny::plotOutput(
-                              paste0("pca_corrCircle_", trt),
+                              paste0("pca_corrCircle_", app_label_id(trt)),
                               height = "400px"
                             ),
                             type = 8
@@ -1835,7 +1851,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                             "3D Plot",
                             shinycssloaders::withSpinner(
                               shiny::plotOutput(
-                                paste0("pca_3DPlot_", trt),
+                                paste0("pca_3DPlot_", app_label_id(trt)),
                                 height = "400px"
                               ),
                               type = 8
@@ -1863,17 +1879,30 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
               shiny::tabPanel(
                 "Scores Plot",
                 shinycssloaders::withSpinner(
-                  shiny::plotOutput("plsr_indivPlot", height = "400px"),
+                  shiny::plotOutput("plsr_indivPlot", height = "440px"),
                   type = 8
                 )
               ),
               shiny::tabPanel(
                 "Predicted vs Observed",
                 shinycssloaders::withSpinner(
-                  shiny::plotOutput("plsr_predPlot", height = "400px"),
+                  shiny::plotOutput("plsr_predPlot", height = "520px"),
                   type = 8
                 )
               ),
+              if (!is.null(res$whole_model_cv)) {
+                shiny::tabPanel(
+                  "Cross-validated Predictions",
+                  if (!is.null(res$whole_model_cv$reason)) {
+                    shiny::p(res$whole_model_cv$reason)
+                  } else {
+                    shinycssloaders::withSpinner(
+                      shiny::plotOutput("plsr_cvPredPlot", height = "520px"),
+                      type = 8
+                    )
+                  }
+                )
+              },
               shiny::tabPanel(
                 "Residuals vs Fitted",
                 shinycssloaders::withSpinner(
@@ -1897,9 +1926,9 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
               ),
               if (!is.null(res$cv_plot)) {
                 shiny::tabPanel(
-                  "Cross-Validation",
+                  "Component CV Diagnostics",
                   shinycssloaders::withSpinner(
-                    shiny::plotOutput("plsr_cvPlot", height = "400px"),
+                    shiny::plotOutput("plsr_cvPlot", height = "460px"),
                     type = 8
                   )
                 )
@@ -1908,16 +1937,16 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                 shiny::tabPanel(
                   "VIP > 1: Scores",
                   shinycssloaders::withSpinner(
-                    shiny::plotOutput("plsr_vipIndivPlot", height = "400px"),
+                    shiny::plotOutput("plsr_vipIndivPlot", height = "440px"),
                     type = 8
                   )
                 )
               },
               if (!is.null(res$vip_cv_plot)) {
                 shiny::tabPanel(
-                  "VIP > 1: Cross-Validation",
+                  "VIP > 1: Component CV Diagnostics",
                   shinycssloaders::withSpinner(
-                    shiny::plotOutput("plsr_vipCVPlot", height = "400px"),
+                    shiny::plotOutput("plsr_vipCVPlot", height = "460px"),
                     type = 8
                   )
                 )
@@ -2439,6 +2468,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
     )
   }) |>
     shiny::bindCache(
+      analysis_revision(), selected_function(), errorMessage(),
       shiny::reactiveValuesToList(userState, all.names = TRUE),
       userData(),
       cache = "session"
@@ -2460,6 +2490,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
     }
   }) |>
     shiny::bindCache(
+      analysis_revision(), selected_function(), errorMessage(),
       shiny::reactiveValuesToList(userState, all.names = TRUE),
       userData(),
       cache = "session"
@@ -2484,6 +2515,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
   })
 
   shiny::observeEvent(analysisResult(), {
+    result_observers$clear()
     # Get results and function name
     res <- analysisResult()
     func_name <- selected_function()
@@ -2578,13 +2610,13 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
 
             output[[paste0(
               "splsda_overallIndivPlot_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderPlot({
               grDevices::replayPlot(sub_res$overall_indiv_plot)
             })
             output[[paste0(
               "splsda_vipIndivPlot_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderPlot(
               {
                 if (!is.null(sub_res$vip_indiv_plot)) {
@@ -2595,12 +2627,12 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
 
             output[[paste0(
               "splsda_loadingsUI_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderUI({
               shiny::req(sub_res$loadings)
               lapply(seq_along(sub_res$loadings), function(i) {
                 shiny::plotOutput(
-                  paste0("splsda_loading_plot_", current_trt, "_", i),
+                  paste0("splsda_loading_plot_", app_label_id(current_trt), "_", i),
                   height = "400px"
                 )
               })
@@ -2608,7 +2640,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             lapply(seq_along(sub_res$loadings), function(i) {
               output[[paste0(
                 "splsda_loading_plot_",
-                current_trt,
+                app_label_id(current_trt),
                 "_",
                 i
               )]] <- shiny::renderPlot({
@@ -2618,12 +2650,12 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
 
             output[[paste0(
               "splsda_vipScoresUI_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderUI({
               shiny::req(sub_res$vip_scores)
               lapply(seq_along(sub_res$vip_scores), function(i) {
                 shiny::plotOutput(
-                  paste0("splsda_vip_plot_", current_trt, "_", i),
+                  paste0("splsda_vip_plot_", app_label_id(current_trt), "_", i),
                   height = "400px"
                 )
               })
@@ -2631,7 +2663,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             lapply(seq_along(sub_res$vip_scores), function(i) {
               output[[paste0(
                 "splsda_vip_plot_",
-                current_trt,
+                app_label_id(current_trt),
                 "_",
                 i
               )]] <- shiny::renderPlot({
@@ -2641,12 +2673,12 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
 
             output[[paste0(
               "splsda_vipLoadingsUI_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderUI({
               shiny::req(sub_res$vip_loadings)
               lapply(seq_along(sub_res$vip_loadings), function(i) {
                 shiny::plotOutput(
-                  paste0("splsda_vip_loading_plot_", current_trt, "_", i),
+                  paste0("splsda_vip_loading_plot_", app_label_id(current_trt), "_", i),
                   height = "400px"
                 )
               })
@@ -2654,7 +2686,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             lapply(seq_along(sub_res$vip_loadings), function(i) {
               output[[paste0(
                 "splsda_vip_loading_plot_",
-                current_trt,
+                app_label_id(current_trt),
                 "_",
                 i
               )]] <- shiny::renderPlot({
@@ -2663,7 +2695,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             })
             output[[paste0(
               "splsda_overall3DPlot_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderPlot({
               if (!is.null(sub_res$overall_3D)) {
                 grDevices::replayPlot(sub_res$overall_3D)
@@ -2671,64 +2703,66 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             })
             output[[paste0(
               "splsda_vip3DPlot_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderPlot({
               if (!is.null(sub_res$vip_3D)) {
                 grDevices::replayPlot(sub_res$vip_3D)
               }
             })
             # ----- Interactive OVERALL 3D per-trt: open modal -----
-            shiny::observeEvent(
-              input[[paste0("splsda_show3d_interactive_", current_trt)]],
+            result_observers$add(shiny::observeEvent(
+              input[[paste0("splsda_show3d_interactive_", app_label_id(current_trt))]],
               {
                 shiny::showModal(shiny::modalDialog(
                   plotly::plotlyOutput(
-                    paste0("splsda_interactive_plot_", current_trt),
+                    paste0("splsda_interactive_plot_", app_label_id(current_trt)),
                     width = "100%",
                     height = "600px"
                   ),
                   easyClose = TRUE,
                   size = "l"
                 ))
-              }
-            )
+              },
+              ignoreInit = TRUE
+            ))
 
             # ----- Interactive OVERALL 3D per-trt: render Plotly -----
             output[[paste0(
               "splsda_interactive_plot_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- plotly::renderPlotly({
               shiny::req(sub_res$overall_3D_interactive)
               sub_res$overall_3D_interactive
             })
 
             # ----- Interactive VIP 3D per-trt: open modal -----
-            shiny::observeEvent(
-              input[[paste0("splsda_show3d_interactive_vip_", current_trt)]],
+            result_observers$add(shiny::observeEvent(
+              input[[paste0("splsda_show3d_interactive_vip_", app_label_id(current_trt))]],
               {
                 shiny::showModal(shiny::modalDialog(
                   plotly::plotlyOutput(
-                    paste0("splsda_interactive_plot_vip_", current_trt),
+                    paste0("splsda_interactive_plot_vip_", app_label_id(current_trt)),
                     width = "100%",
                     height = "75vh"
                   ),
                   easyClose = TRUE,
                   size = "l"
                 ))
-              }
-            )
+              },
+              ignoreInit = TRUE
+            ))
 
             # ----- Interactive VIP 3D per-trt: render Plotly -----
             output[[paste0(
               "splsda_interactive_plot_vip_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- plotly::renderPlotly({
               shiny::req(sub_res$vip_3D_interactive)
               sub_res$vip_3D_interactive
             })
             output[[paste0(
               "splsda_overallRocPlot_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderPlot({
               if (!is.null(sub_res$overall_ROC)) {
                 grDevices::replayPlot(sub_res$overall_ROC)
@@ -2736,7 +2770,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             })
             output[[paste0(
               "splsda_overallCvPlot_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderPlot({
               if (!is.null(sub_res$overall_CV)) {
                 print(sub_res$overall_CV)
@@ -2744,7 +2778,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             })
             output[[paste0(
               "splsda_confMatrix_",
-              current_trt
+              app_label_id(current_trt)
             )]] <- shiny::renderUI({
               if (!is.null(sub_res$conf_matrix)) {
                 copyable_text_block(sub_res$conf_matrix)
@@ -2826,24 +2860,24 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             if (!is.null(sub_res)) {
               output[[paste0(
                 "mint_splsda_global_",
-                current_trt
+                app_label_id(current_trt)
               )]] <- shiny::renderPlot({
                 grDevices::replayPlot(sub_res$global_indiv_plot)
               })
               output[[paste0(
                 "mint_splsda_partial_",
-                current_trt
+                app_label_id(current_trt)
               )]] <- shiny::renderPlot({
                 grDevices::replayPlot(sub_res$partial_indiv_plot)
               })
               output[[paste0(
                 "mint_splsda_loadings_",
-                current_trt
+                app_label_id(current_trt)
               )]] <- shiny::renderUI({
                 shiny::req(sub_res$partial_loadings_plots)
                 lapply(seq_along(sub_res$partial_loadings_plots), function(i) {
                   shiny::plotOutput(
-                    paste0("mint_splsda_loading_", current_trt, "_", i),
+                    paste0("mint_splsda_loading_", app_label_id(current_trt), "_", i),
                     height = "400px"
                   )
                 })
@@ -2852,7 +2886,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
               lapply(seq_along(sub_res$partial_loadings_plots), function(i) {
                 output[[paste0(
                   "mint_splsda_loading_",
-                  current_trt,
+                  app_label_id(current_trt),
                   "_",
                   i
                 )]] <- shiny::renderPlot({
@@ -2861,13 +2895,13 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
               })
               output[[paste0(
                 "mint_splsda_corr_",
-                current_trt
+                app_label_id(current_trt)
               )]] <- shiny::renderPlot({
                 grDevices::replayPlot(sub_res$correlation_circle_plot)
               })
               output[[paste0(
                 "mint_splsda_cim_",
-                current_trt
+                app_label_id(current_trt)
               )]] <- shiny::renderPlot(
                 {
                   if (
@@ -2881,7 +2915,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
               )
               output[[paste0(
                 "mint_splsda_roc_",
-                current_trt
+                app_label_id(current_trt)
               )]] <- shiny::renderPlot({
                 if (!is.null(sub_res$roc_plot)) {
                   grDevices::replayPlot(sub_res$roc_plot)
@@ -2939,7 +2973,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
             subres <- res[[currentGroup]]
             output[[paste0(
               "pca_indivPlot_",
-              currentGroup
+              app_label_id(currentGroup)
             )]] <- shiny::renderPlot(
               {
                 if (!is.null(subres$overall_indiv_plot)) {
@@ -2947,14 +2981,14 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                 }
               }
             )
-            output[[paste0("pca_3DPlot_", currentGroup)]] <- shiny::renderPlot({
+            output[[paste0("pca_3DPlot_", app_label_id(currentGroup))]] <- shiny::renderPlot({
               if (!is.null(subres$overall_3D)) {
                 grDevices::replayPlot(subres$overall_3D)
               }
             })
             output[[paste0(
               "pca_screePlot_",
-              currentGroup
+              app_label_id(currentGroup)
             )]] <- shiny::renderPlot(
               {
                 if (!is.null(subres$overall_scree_plot)) {
@@ -2962,12 +2996,12 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
                 }
               }
             )
-            output[[paste0("pca_biplot_", currentGroup)]] <- shiny::renderPlot({
+            output[[paste0("pca_biplot_", app_label_id(currentGroup))]] <- shiny::renderPlot({
               if (!is.null(subres$biplot)) grDevices::replayPlot(subres$biplot)
             })
             output[[paste0(
               "pca_corrCircle_",
-              currentGroup
+              app_label_id(currentGroup)
             )]] <- shiny::renderPlot({
               if (!is.null(subres$correlation_circle)) {
                 grDevices::replayPlot(subres$correlation_circle)
@@ -2976,11 +3010,11 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
 
             output[[paste0(
               "pca_loadingsUI_",
-              currentGroup
+              app_label_id(currentGroup)
             )]] <- shiny::renderUI({
               if (!is.null(subres$loadings)) {
                 shiny::tagList(lapply(seq_along(subres$loadings), function(i) {
-                  safeGroup <- gsub("[^A-Za-z0-9_]+", "_", currentGroup)
+                  safeGroup <- app_label_id(currentGroup)
                   shiny::plotOutput(
                     paste0("pca_loadings_", safeGroup, "_", i),
                     height = "300px"
@@ -2992,7 +3026,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
               for (i in seq_along(subres$loadings)) {
                 local({
                   local_i <- i
-                  safeGroup <- gsub("[^A-Za-z0-9_]+", "_", currentGroup)
+                  safeGroup <- app_label_id(currentGroup)
                   output[[paste0(
                     "pca_loadings_",
                     safeGroup,
@@ -3021,6 +3055,11 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
       output$plsr_predPlot <- shiny::renderPlot({
         shiny::req(res$pred_vs_obs)
         grDevices::replayPlot(res$pred_vs_obs)
+      })
+
+      output$plsr_cvPredPlot <- shiny::renderPlot({
+        shiny::req(res$whole_model_cv$plot)
+        grDevices::replayPlot(res$whole_model_cv$plot)
       })
 
       # Residuals vs Fitted (recordedplot)
@@ -3120,7 +3159,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
         shiny::tabPanel(
           title = lv,
           shiny::plotOutput(
-            paste0("corr_heatmap_grp_spear_", gsub("\\W+", "_", lv)),
+            paste0("corr_heatmap_grp_spear_", app_label_id(lv)),
             height = "600px"
           )
         )
@@ -3134,7 +3173,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
           lvl <- lv
           output[[paste0(
             "corr_heatmap_grp_spear_",
-            gsub("\\W+", "_", lvl)
+            app_label_id(lvl)
           )]] <- shiny::renderPlot({
             print(res$spearman$group_plots[[lvl]])
           })
@@ -3149,7 +3188,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
         shiny::tabPanel(
           title = lv,
           shiny::plotOutput(
-            paste0("corr_heatmap_grp_pear_", gsub("\\W+", "_", lv)),
+            paste0("corr_heatmap_grp_pear_", app_label_id(lv)),
             height = "600px"
           )
         )
@@ -3163,7 +3202,7 @@ mod_analysis_results_server <- function(input, output, session, app_ctx) {
           lvl <- lv
           output[[paste0(
             "corr_heatmap_grp_pear_",
-            gsub("\\W+", "_", lvl)
+            app_label_id(lvl)
           )]] <- shiny::renderPlot({
             print(res$pearson$group_plots[[lvl]])
           })
