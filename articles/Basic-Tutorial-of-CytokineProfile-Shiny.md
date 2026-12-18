@@ -213,4 +213,4 @@ After this overview, the next useful articles are:
 
 ------------------------------------------------------------------------
 
-*Last updated:* December 08, 2026
+*Last updated:* December 18, 2026
