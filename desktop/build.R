@@ -84,6 +84,15 @@ main <- function() {
   app_profile <- if (development) "devel" else "default"
 
   description <- read.dcf("DESCRIPTION")
+  version <- Sys.getenv("CYTOKINEPROFILE_DESKTOP_VERSION")
+  if (!nzchar(version)) {
+    version <- installer_version(description[1L, "Version"])
+    build_number <- Sys.getenv("CYTOKINEPROFILE_DESKTOP_BUILD_NUMBER")
+    if (nzchar(build_number)) {
+      label <- if (development) "dev" else "ci"
+      version <- paste0(sub("-.*$", "", version), "-", label, ".", build_number)
+    }
+  }
   lock <- jsonlite::read_json("renv.lock")
   repos <- vapply(lock$R$Repositories, `[[`, character(1L), "URL")
   if (!length(repos) || is.null(lock$R$Version)) {
@@ -117,8 +126,7 @@ main <- function() {
   writeLines(c(sprintf('Sys.setenv(R_CONFIG_ACTIVE = "%s")', app_profile),
                readLines(launcher, warn = FALSE)), launcher, useBytes = TRUE)
   yaml::write_yaml(list(
-    app = list(name = app_name, slug = slug,
-               version = installer_version(description[1L, "Version"])),
+    app = list(name = app_name, slug = slug, version = version),
     build = list(type = "r-shiny", runtime_strategy = runtime),
     installer = list(app_id = paste0("org.cytokineprofile.", slug)),
     dependencies = list(auto_detect = FALSE, r = r_config)
