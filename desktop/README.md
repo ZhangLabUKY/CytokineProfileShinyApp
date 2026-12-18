@@ -24,6 +24,10 @@ The script prints a fresh directory under `desktop-builds/` each time. Look in i
 
 On macOS or Linux, run the same commands as `Rscript --vanilla desktop/setup.R` and `Rscript --vanilla desktop/build.R` from the repository root. Make sure the `Rscript` on `PATH` is the one you intend to use. The packaged R version and package repositories come from `renv.lock`. The desktop build resolves packages from those repositories, so installed package versions may differ from the lockfile. [shinyelectron R dependency configuration](https://cran.r-project.org/web/packages/shinyelectron/vignettes/configuration.html#local-r-packages)
 
+On macOS, install [XQuartz](https://www.xquartz.org/) before building so bundled R can load its X11-linked `tcltk` library. For the pilot, check launch on a Mac without XQuartz first. If startup reports a missing X11 library, install XQuartz and retry.
+
+On Ubuntu, run `sudo apt-get update` and `sudo apt-get install -y libuv1-dev` before `desktop/setup.R` so R can compile `fs` from source. [R fs system requirements](https://cran.r-project.org/web/packages/fs/refman/fs.html)
+
 ### Run the Linux pilot
 
 Install R for the major and minor version in `renv.lock` (currently R 4.6.x) and make sure `Rscript` is on `PATH`. Extract the AppImage and the accompanying `install-linux-dependencies.R` from the same artifact, then run these commands in that download folder. Use the same R installation and user account to install dependencies and launch the app.

@@ -29,6 +29,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install XQuartz for bundled R
+        if: runner.os == 'macOS'
+        run: |
+          brew install --cask xquartz
+          test -r /opt/X11/lib/libX11.6.dylib
+
+      - name: Install libuv for the R fs package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libuv1-dev
+          pkg-config --modversion libuv
+
       - name: Read the project's R version
         id: r
         shell: bash
