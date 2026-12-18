@@ -12,22 +12,27 @@ if (is.na(library_path) || !nzchar(library_path)) {
 dir.create(library_path, recursive = TRUE, showWarnings = FALSE)
 .libPaths(c(library_path, .libPaths()))
 
-minimum_version <- package_version("0.3.0")
-installed_version <- tryCatch(utils::packageVersion("shinyelectron"),
-                              packageNotFoundError = function(error) NULL)
-if (is.null(installed_version) || installed_version < minimum_version) {
-  utils::install.packages("shinyelectron", lib = library_path,
+# shinyelectron 0.3.0 calls renv for native exports even with auto_detect disabled.
+minimum_versions <- c(shinyelectron = "0.3.0", renv = "1.2.3")
+needs_install <- vapply(names(minimum_versions), function(package) {
+  installed <- tryCatch(utils::packageVersion(package),
+                        packageNotFoundError = function(error) NULL)
+  is.null(installed) || installed < minimum_versions[[package]]
+}, logical(1L))
+if (any(needs_install)) {
+  utils::install.packages(names(minimum_versions)[needs_install], lib = library_path,
                           repos = "https://cloud.r-project.org")
 }
 
-namespace <- tryCatch(loadNamespace("shinyelectron"), error = function(error) {
-  stop("Could not load shinyelectron after setup. ", conditionMessage(error), call. = FALSE)
-})
-version <- getNamespaceVersion(namespace)
-if (package_version(version) < minimum_version) {
-  stop("Desktop builds require shinyelectron 0.3.0 or newer. Found ", version, ".",
-       call. = FALSE)
+for (package in names(minimum_versions)) {
+  minimum <- package_version(minimum_versions[[package]])
+  tryCatch(loadNamespace(package, versionCheck = list(op = ">=", version = minimum)),
+           error = function(error) {
+             stop("Could not load ", package, " after setup. ",
+                  conditionMessage(error), call. = FALSE)
+           })
 }
+
 node_ready <- function(system) {
   isTRUE(system$node$installed) && numeric_version(system$node$version) >= "22.12.0" &&
     isTRUE(system$npm$installed) && numeric_version(system$npm$version) >= "11.5.0"
@@ -43,5 +48,6 @@ if (!node_ready(system)) {
   stop("shinyelectron could not run Node.js 22.12+ and npm 11.5+. ",
        paste(system$issues, collapse = "; "), call. = FALSE)
 }
-message("Desktop build tools ready: shinyelectron ", version, ", Node.js ",
+message("Desktop build tools ready: shinyelectron ", utils::packageVersion("shinyelectron"),
+        ", renv ", utils::packageVersion("renv"), ", Node.js ",
         system$node$version, ", npm ", system$npm$version)

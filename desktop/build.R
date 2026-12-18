@@ -65,8 +65,9 @@ main <- function() {
     stop("Usage: Rscript --vanilla desktop/build.R [devel|master] [--prepare-only]",
          call. = FALSE)
   }
-  if (!prepare_only && !requireNamespace("shinyelectron", quietly = TRUE)) {
-    stop("Run Rscript --vanilla desktop/setup.R to install shinyelectron first.",
+  if (!prepare_only && !(requireNamespace("shinyelectron", quietly = TRUE) &&
+                        requireNamespace("renv", quietly = TRUE))) {
+    stop("Run Rscript --vanilla desktop/setup.R to install shinyelectron and renv first.",
          call. = FALSE)
   }
 

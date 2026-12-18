@@ -18,7 +18,7 @@ $Rscript = Join-Path $env:LOCALAPPDATA 'Programs\R\R-4.6.1\bin\Rscript.exe'
 & $Rscript --vanilla desktop/build.R
 ```
 
-`setup.R` checks that R can load shinyelectron 0.3.0 or newer and run Node.js 22.12+ with npm 11.5+. If either executable is missing or too old, setup installs Node.js and npm in the shinyelectron user cache. After `Desktop build tools ready` appears, `--prepare-only` stages the launcher and `_shinyelectron.yml` for inspection, and the final command builds the installer. [shinyelectron Node.js management](https://r-pkg.thecoatlessprofessor.com/shinyelectron/articles/nodejs-management.html)
+`setup.R` installs and checks shinyelectron and its `renv` dependency scanner in the build machine’s R library. It also checks for Node.js 22.12+ with npm 11.5+ and installs them in the shinyelectron user cache when needed. After `Desktop build tools ready` appears, `--prepare-only` stages the launcher and `_shinyelectron.yml` for inspection, and the final command builds the installer. [shinyelectron Node.js management](https://r-pkg.thecoatlessprofessor.com/shinyelectron/articles/nodejs-management.html)
 
 The script prints a fresh directory under `desktop-builds/` each time. Look in its `installers/` folder for the `.exe`, `.dmg`, or `.AppImage`. The generated Electron project is in `electron/electron-app/`. Set `CYTOKINEPROFILE_DESKTOP_OUTPUT` to use a shorter output path if a Windows tool hits its path-length limit.
 
