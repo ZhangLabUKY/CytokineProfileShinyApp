@@ -33,7 +33,7 @@ jobs:
         id: r
         shell: bash
         run: |
-          version=$(python -c 'import json; print(json.load(open("renv.lock"))["R"]["Version"])')
+          version=$(python -c 'import json; print(json.load(open("renv.lock", encoding="utf-8"))["R"]["Version"])')
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: r-lib/actions/setup-r@v2
