@@ -43,3 +43,5 @@ _\.new\.png$
 \.r453\.bak$
 (^|/)Rplots\.pdf$
 (^|/)debug\.log$
+^desktop$
+^desktop-builds$

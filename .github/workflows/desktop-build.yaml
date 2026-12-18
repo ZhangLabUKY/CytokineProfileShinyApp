@@ -1,0 +1,63 @@
+name: Build CytokineProfile desktop app
+
+"on":
+  push:
+    branches: [devel, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: github.ref_name == 'devel' || github.ref_name == 'master'
+    name: ${{ matrix.platform }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, platform: windows, arch: x64}
+          - {os: macos-latest, platform: macos, arch: arm64}
+          - {os: macos-15-intel, platform: macos, arch: x64}
+          - {os: ubuntu-24.04, platform: linux, arch: x64}
+
+    env:
+      RENV_CONFIG_AUTOLOADER_ENABLED: 'false'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the project's R version
+        id: r
+        shell: bash
+        run: |
+          version=$(python -c 'import json; print(json.load(open("renv.lock"))["R"]["Version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ steps.r.outputs.version }}
+          use-public-rspm: true
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install the desktop build tool
+        shell: bash
+        run: Rscript --vanilla desktop/setup.R
+
+      - name: Build the desktop installer
+        shell: bash
+        env:
+          DESKTOP_BRANCH: ${{ github.ref_name }}
+          GITHUB_PAT: ${{ github.token }}
+        run: Rscript --vanilla desktop/build.R "$DESKTOP_BRANCH"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CytokineProfile-${{ github.ref_name }}-${{ github.sha }}-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: desktop-builds/*/installers/*
+          if-no-files-found: error
