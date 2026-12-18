@@ -3,17 +3,15 @@
 
 <!-- badges: start -->
 
-**Stable Build Status:**
-[![](https://img.shields.io/badge/version-0.0.1-green.svg)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/)
-[![Last
-Commit](https://img.shields.io/github/last-commit/ZhangLabUKY/CytokineProfileShinyApp.svg)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/commits/master)
-[![R-CMD-check](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/R-CMD-check.yaml)
+**Stable branch** [![Stable checks and desktop
+builds](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/desktop-build.yaml/badge.svg?branch=master)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/desktop-build.yaml?query=branch%3Amaster)
+[![Last commit on
+master](https://img.shields.io/github/last-commit/ZhangLabUKY/CytokineProfileShinyApp/master.svg)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/commits/master)
 
-**Development Version:**
-[![](https://img.shields.io/badge/devel%20version-0.0.2-green.svg)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/tree/devel)
-[![R-CMD-check.yaml](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/R-CMD-check.yaml/badge.svg?branch=devel)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/R-CMD-check.yaml)
-[![Last
-Commit](https://img.shields.io/github/last-commit/ZhangLabUKY/CytokineProfileShinyApp/devel.svg)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/commits/devel)
+**Development branch** [![Development checks and desktop
+builds](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/desktop-build.yaml/badge.svg?branch=devel)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/actions/workflows/desktop-build.yaml?query=branch%3Adevel)
+[![Last commit on
+devel](https://img.shields.io/github/last-commit/ZhangLabUKY/CytokineProfileShinyApp/devel.svg)](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/commits/devel)
 [![Development](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
 
 [![CodeFactor](https://www.codefactor.io/repository/github/zhanglabuky/cytokineprofileshinyapp/badge)](https://www.codefactor.io/repository/github/zhanglabuky/cytokineprofileshinyapp/overview/devel)
@@ -23,20 +21,33 @@ Commit](https://img.shields.io/github/last-commit/ZhangLabUKY/CytokineProfileShi
 
 # CytokineProfile Shiny Application <a href="https://shinyinfo.cytokineprofile.org/"><img src="man/figures/logo.png" alt="CytokineProfileShiny App website" align="right" height="134"/></a>
 
-The goal of CytokineProfile Shiny is to conduct quality control using
-biological meaningful cutoff on raw measured values of cytokines.
-Specifically, test on distributional symmetry to suggest the adopt of
-transformation. Conduct exploratory analysis including summary
-statistics, generate enriched barplots, and boxplots. Further, conduct
-univariate analysis and multivariate analysis for advance analysis. It
-provides an overall user-friendly experience for users to conduct
-analyses on their own data. For advanced users, the CytoProfile R
-package is available on
-[Github](https://github.com/saraswatsh/CytoProfile) and at
+CytokineProfile Shiny helps researchers prepare, visualize, and analyze
+cytokine measurements. Use biologically meaningful cutoffs for quality
+control, assess distributional symmetry to guide transformations, and
+explore the data with summary statistics and plots. The app also
+supports univariate and multivariate analyses. For scripted analysis,
+the CytoProfile R package is available on
+[GitHub](https://github.com/saraswatsh/CytoProfile) and
 [CRAN](https://cran.r-project.org/package=CytoProfile).
 
-The Shiny application is available at [CytokineProfile Shiny
-App](https://shiny.cytokineprofile.org).
+## Run the app
+
+Open the [web app](https://shiny.cytokineprofile.org) or use a desktop
+installer from [GitHub
+Releases](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/releases).
+Stable desktop releases come from `master`. The `dev-latest` prerelease
+tracks successful desktop builds from `devel`. You can install the
+stable and development apps side by side.
+
+| Platform | Installer | Setup |
+|----|----|----|
+| Windows x64 | `.exe` | Run the installer. R and the required R packages are bundled. |
+| macOS, Apple Silicon or Intel | `.dmg` | Choose the installer for your Mac. R and the required R packages are bundled. See the desktop guide if startup reports a missing X11 library. |
+| Linux x64 | `.AppImage` | Install the matching version of R and run the accompanying `install-linux-dependencies.R` script. |
+
+See the [desktop guide](desktop/README.md) for installation steps, Linux
+setup, and release details. The publishing workflow requires all five R
+CMD checks and all four installer builds to pass for the same commit.
 
 ## Features
 
@@ -67,8 +78,9 @@ App](https://shiny.cytokineprofile.org).
     14. Correlation Plots
     15. Partial Least Squares Regression
 
-- Interactive & Downloadable Outputs: View results directly within the
-  app or download outputs (e.g. PDF).
+- View results in the app and download plots or tables. Available
+  formats include PDF, PNG, JPEG, TIFF, SVG, and CSV. Multiple files may
+  download as a ZIP archive.
 
 - Step-by-Step Wizard Navigation: A guided process takes you through
   data upload, column selection, configuration of analysis options, and
@@ -120,13 +132,22 @@ The app is structured as a multi-step wizard:
 ### Step 5: Results
 
 - View Results: Display results within the app.
-- Download Outputs: Save results as a PDF file.
+- Download plots or tables in the available formats.
 
-## RStudio Installation
+## Run locally from R
 
-A quick [installation
-guide](https://shinyinfo.cytokineprofile.org/articles/R-installation.html)
-is available to use this app locally.
+With R 4.4 or later, install the Shiny app package and launch it from
+the R console, including in RStudio.
+
+``` r
+if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")
+pak::pak("ZhangLabUKY/CytokineProfileShinyApp")
+CytokineProfileShinyApp::run_app()
+```
+
+See the [CytokineProfile
+documentation](https://shinyinfo.cytokineprofile.org/) for tutorials and
+examples.
 
 ## License
 

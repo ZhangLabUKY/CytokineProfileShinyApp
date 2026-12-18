@@ -35,7 +35,7 @@ Install R for the major and minor version in `renv.lock` (currently R 4.6.x) and
 ```bash
 Rscript --vanilla install-linux-dependencies.R
 chmod +x ./*.AppImage
-./cytokineprofile-dev-0.0.2-x86_64.AppImage
+./CytokineProfile-dev-linux-x64-0.0.2.AppImage
 ```
 
 Use the filename from your download in the last command. If the AppImage reports a missing FUSE library, follow the [AppImage FUSE instructions](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) for your distribution.
@@ -46,37 +46,19 @@ Use the filename from your download in the last command. If the AppImage reports
 2. Load a built-in example and import a local input file. Run a representative analysis and compare its results with the existing Shiny app. Download and open the exported ZIP. The app currently uses R’s external ZIP utility, so check for that utility if export fails on a clean machine.
 3. Install both branch builds on the same machine. Confirm each opens and the `devel` build shows the development banner. Install a newer build of one branch and verify the other remains installed.
 
-## Build after a push
+## Build and publish after a push
 
-Once the workflow and scripts are on a branch, a push to `devel` or `master` builds that commit on Windows x64, Apple Silicon and Intel macOS, and Linux x64. The same workflow also supports manual dispatch for those two branches. Open **Actions → Build CytokineProfile desktop app → your run → Artifacts** to download an archive such as `cytokineprofile-dev-windows-x64-17` or `cytokineprofile-release-macos-arm64-18`. The suffix is the workflow run number, which stays the same when a job is retried. The run page shows the exact commit. [Downloading GitHub Actions artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+Once the workflow and scripts land on a branch, a push to `devel` or `master` runs the five R CMD checks and builds four desktop installers for that same commit. It publishes to [GitHub Releases](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/releases) after every check and installer build succeeds. **Run workflow** in Actions runs the checks and builds for testing. Publication runs on pushes.
 
-For branch runs, the installer version combines the base version in `DESCRIPTION` with the run number. Run 17 on `devel` would build `0.0.2-dev.17`. Run 18 on `master` would build `0.0.2-ci.18`. GitHub Releases use the version you select with a tag.
+| Branch | Published downloads |
+|---|---|
+| `devel` | The workflow refreshes the [Dev prerelease](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/releases/tag/dev-latest) at `dev-latest`. The notes record the tested commit, recent changes, and the Actions run. |
+| `master` | The workflow creates a stable release tag from `Version` in `DESCRIPTION`, such as `v0.0.2`. If that version is already published, the release job skips publication. Update `Version` before pushing the next stable release. |
 
-## Publish tagged installers
+The installer filenames use `Version` from `DESCRIPTION`, such as `CytokineProfile-dev-windows-x64-0.0.2.exe` or `CytokineProfile-macos-arm64-0.0.2.dmg`. The Actions archives still use the workflow run number to identify each run. Find those archives under **Actions → Build CytokineProfile desktop app → your run → Artifacts**. [Downloading GitHub Actions artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 
-After testing, push a version tag to make the installers available on the repository’s [Releases page](https://github.com/ZhangLabUKY/CytokineProfileShinyApp/releases). All four builds must succeed before publication. Choose a new tag for each release. The workflow uses that tag as the installer version. You can reuse the tested run number as the `dev.N` suffix for a prerelease. The R package version still comes from `DESCRIPTION`.
+If a check or installer build fails, open that same push run and choose **Re-run jobs → Re-run failed jobs**. GitHub picks up the publish job as a dependent of the failed jobs. Successful installer jobs from the earlier attempt supply their artifacts. If a newer commit already updated `dev-latest`, an older successful retry leaves that newer prerelease in place. [Re-running GitHub Actions jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
-| Tag pattern | Commit to tag | GitHub download |
-|---|---|---|
-| `v0.0.2-dev.1` | Tested commit on `devel` | Prerelease for CytokineProfile (Dev) |
-| `v0.0.2` | Tested commit on `master` | Stable release for CytokineProfile |
+`dev-latest` requires a mutable prerelease and permission for the workflow to move its tag. Each release includes the Linux R setup script alongside the four installers. Testers can download and install the current build from Releases. [GitHub immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
 
-Commit and push the workflow and build script to `devel` before tagging it. Then tag the tested branch tip and push just that tag.
-
-```powershell
-git switch devel
-git pull --ff-only origin devel
-git tag -a v0.0.2-dev.1 -m "CytokineProfile desktop pilot"
-git push origin refs/tags/v0.0.2-dev.1
-```
-
-After the desktop changes land on `master` and you have tested that branch, publish a stable release the same way.
-
-```powershell
-git switch master
-git pull --ff-only origin master
-git tag -a v0.0.2 -m "CytokineProfile desktop 0.0.2"
-git push origin refs/tags/v0.0.2
-```
-
-The release includes four installers and the Linux R setup script. Releases follow the repository’s visibility and access settings. Testers download new versions from Releases and install them manually. [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+GitHub can require a token with write permission for Workflows when a tag points to a commit that changes workflow files relative to the default branch. For those pushes, add a repository Actions secret named `DESKTOP_RELEASE_TOKEN` with a fine-grained token scoped to this repository and read/write access to Contents and Workflows. The publish step uses the built-in Actions token when that secret is absent. [GitHub release token requirements](https://docs.github.com/en/rest/releases/releases#create-a-release)

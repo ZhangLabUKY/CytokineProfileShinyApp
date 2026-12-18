@@ -84,15 +84,7 @@ main <- function() {
   app_profile <- if (development) "devel" else "default"
 
   description <- read.dcf("DESCRIPTION")
-  version <- Sys.getenv("CYTOKINEPROFILE_DESKTOP_VERSION")
-  if (!nzchar(version)) {
-    version <- installer_version(description[1L, "Version"])
-    build_number <- Sys.getenv("CYTOKINEPROFILE_DESKTOP_BUILD_NUMBER")
-    if (nzchar(build_number)) {
-      label <- if (development) "dev" else "ci"
-      version <- paste0(sub("-.*$", "", version), "-", label, ".", build_number)
-    }
-  }
+  package_version <- description[1L, "Version"]
   lock <- jsonlite::read_json("renv.lock")
   repos <- vapply(lock$R$Repositories, `[[`, character(1L), "URL")
   if (!length(repos) || is.null(lock$R$Version)) {
@@ -126,7 +118,7 @@ main <- function() {
   writeLines(c(sprintf('Sys.setenv(R_CONFIG_ACTIVE = "%s")', app_profile),
                readLines(launcher, warn = FALSE)), launcher, useBytes = TRUE)
   yaml::write_yaml(list(
-    app = list(name = app_name, slug = slug, version = version),
+    app = list(name = app_name, slug = slug, version = installer_version(package_version)),
     build = list(type = "r-shiny", runtime_strategy = runtime),
     installer = list(app_id = paste0("org.cytokineprofile.", slug)),
     dependencies = list(auto_detect = FALSE, r = r_config)
@@ -143,15 +135,19 @@ main <- function() {
   dist_dir <- file.path(exported$electron_app, "dist")
   installers <- list.files(dist_dir, full.names = TRUE,
                            pattern = paste0("\\.", extension, "$"))
-  if (!length(installers)) {
-    stop("No ", extension, " installer was found in ", dist_dir,
+  if (length(installers) != 1L) {
+    stop("Expected one ", extension, " installer in ", dist_dir,
          ". Check the Electron build output above.", call. = FALSE)
   }
+  prefix <- if (development) "CytokineProfile-dev" else "CytokineProfile"
+  os_name <- switch(platform, win = "windows", mac = "macos", linux = "linux")
+  filenames <- paste0(paste(prefix, os_name, arch, package_version, sep = "-"), ".", extension)
   if (platform == "linux") {
     installers <- c(installers, file.path(run_dir, "install-linux-dependencies.R"))
+    filenames <- c(filenames, "install-linux-dependencies.R")
   }
   installer_dir <- file.path(run_dir, "installers")
-  copy_files(installers, installer_dir, basename(installers))
+  copy_files(installers, installer_dir, filenames)
   message("Pilot downloads: ", installer_dir)
 }
 

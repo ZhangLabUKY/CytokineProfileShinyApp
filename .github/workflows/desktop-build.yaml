@@ -3,60 +3,19 @@ name: Build CytokineProfile desktop app
 "on":
   push:
     branches: [devel, master]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build-context:
-    if: >-
-      (github.event_name == 'push' && github.ref_type == 'tag') ||
-      (github.ref_type == 'branch' && (github.ref_name == 'devel' || github.ref_name == 'master'))
-    runs-on: ubuntu-24.04
-    outputs:
-      branch: ${{ steps.ref.outputs.branch }}
-      channel: ${{ steps.ref.outputs.channel }}
-      version: ${{ steps.ref.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-        if: github.ref_type == 'tag'
-        with:
-          fetch-depth: 0
-
-      - name: Select app variant and version
-        id: ref
-        shell: bash
-        run: |
-          branch=$GITHUB_REF_NAME
-          version=
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            version=${GITHUB_REF_NAME#v}
-            number='(0|[1-9][0-9]*)'
-            stable="$number\.$number\.$number"
-            if [[ "$version" =~ ^$stable-dev\.$number$ ]]; then
-              branch=devel
-            elif [[ "$version" =~ ^$stable$ ]]; then
-              branch=master
-            else
-              echo 'Use vX.Y.Z-dev.N for a development prerelease or vX.Y.Z for a stable release.' >&2
-              exit 1
-            fi
-
-            if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$branch"; then
-              echo "Tag $GITHUB_REF_NAME must point to a commit on origin/$branch." >&2
-              exit 1
-            fi
-          fi
-          channel=release
-          if [[ "$branch" == devel ]]; then
-            channel=dev
-          fi
-          printf 'branch=%s\nchannel=%s\nversion=%s\n' "$branch" "$channel" "$version" >> "$GITHUB_OUTPUT"
+  package-checks:
+    if: github.ref_type == 'branch' && (github.ref_name == 'devel' || github.ref_name == 'master')
+    uses: ./.github/workflows/R-CMD-check.yaml
+    permissions: read-all
 
   desktop:
-    needs: build-context
+    if: github.ref_type == 'branch' && (github.ref_name == 'devel' || github.ref_name == 'master')
     name: ${{ matrix.platform }} (${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -111,68 +70,39 @@ jobs:
       - name: Build the desktop installer
         shell: bash
         env:
-          DESKTOP_BRANCH: ${{ needs.build-context.outputs.branch }}
-          CYTOKINEPROFILE_DESKTOP_VERSION: ${{ needs.build-context.outputs.version }}
-          CYTOKINEPROFILE_DESKTOP_BUILD_NUMBER: ${{ github.run_number }}
+          DESKTOP_BRANCH: ${{ github.ref_name }}
           GITHUB_PAT: ${{ github.token }}
         run: Rscript --vanilla desktop/build.R "$DESKTOP_BRANCH"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cytokineprofile-${{ needs.build-context.outputs.channel }}-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.run_number }}
+          name: cytokineprofile-${{ github.ref_name == 'devel' && 'dev' || 'release' }}-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.run_number }}
           path: desktop-builds/*/installers/*
           if-no-files-found: error
           overwrite: true
 
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build-context, desktop]
+    if: github.event_name == 'push'
+    needs: [package-checks, desktop]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency:
-      group: desktop-release-${{ github.ref }}
-      cancel-in-progress: false
+      group: desktop-release-${{ github.ref_name }}
+      queue: max
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
-          pattern: cytokineprofile-${{ needs.build-context.outputs.channel }}-*-${{ github.run_number }}
+          pattern: cytokineprofile-${{ github.ref_name == 'devel' && 'dev' || 'release' }}-*-${{ github.run_number }}
           path: ${{ runner.temp }}/desktop-installers
 
       - name: Publish desktop installers
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          DESKTOP_BRANCH: ${{ needs.build-context.outputs.branch }}
-        run: |
-          shopt -s globstar nullglob
-          download_dir="$RUNNER_TEMP/desktop-installers"
-          windows=("$download_dir"/**/*.exe)
-          macos=("$download_dir"/**/*.dmg)
-          linux=("$download_dir"/**/*.AppImage)
-          linux_setup=("$download_dir"/**/install-linux-dependencies.R)
-          if (( ${#windows[@]} != 1 || ${#macos[@]} != 2 ||
-                ${#linux[@]} != 1 || ${#linux_setup[@]} != 1 )); then
-            echo 'Expected a Windows EXE, two macOS DMGs, a Linux AppImage, and its R setup script.' >&2
-            exit 1
-          fi
-          assets=("${windows[@]}" "${macos[@]}" "${linux[@]}" "${linux_setup[@]}")
-
-          release_flags=()
-          if [[ "$DESKTOP_BRANCH" == devel ]]; then
-            release_flags=(--prerelease --latest=false)
-          fi
-          guide="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/desktop/README.md"
-          notes="See the [desktop guide]($guide) for installation. On Linux, download the AppImage and install-linux-dependencies.R together."
-
-          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
-            if [[ "$draft" == true ]]; then
-              gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false "${release_flags[@]}"
-            else
-              echo "Release $GITHUB_REF_NAME is already published."
-            fi
-          else
-            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --generate-notes --notes "$notes" "${release_flags[@]}"
-          fi
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN || github.token }}
+        run: python desktop/publish.py "$RUNNER_TEMP/desktop-installers"
